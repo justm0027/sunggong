@@ -243,6 +243,12 @@ body.wk-wide .wrap{max-width:1180px}
 .wf .wl{width:54px;font-size:13px;color:var(--sub);font-weight:700}
 .wf input[type=text]{flex:1;min-width:160px;font-size:16px;padding:10px 12px}
 .wf select{font-size:15px;padding:8px}
+.wrdays{display:flex;gap:5px;flex-wrap:wrap;margin:4px 0 8px}
+.wrdays label{display:inline-flex;align-items:center;justify-content:center;min-width:40px;height:38px;padding:0 6px;border:1.5px solid var(--line);border-radius:10px;font-size:14px;font-weight:700;background:#fff;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+.wrdays input{position:absolute;opacity:0;width:0;height:0}
+.wrdays label:has(input:checked){background:var(--acc);border-color:var(--acc);color:#fff}
+.wrsum{font-family:var(--mono);font-size:12.5px;line-height:1.55}
+.wrsec{font-size:13px;font-weight:700;color:var(--mut,#7a6f88);margin:14px 0 2px}
 </style>
 </head>
 <body>
@@ -299,7 +305,7 @@ body.wk-wide .wrap{max-width:1180px}
       <button class="btn sm" data-a="wthis">이번 주</button>
     </div>
     <div class="wktools">
-      <button class="btn pri" data-a="wadd">＋ 계획 추가</button>
+      <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn pri" data-a="wadd">＋ 계획 추가</button><button class="btn" data-a="wroutine">🔁 루틴 저장·불러오기</button></span>
       <button class="btn sm ghost" data-a="wearly" id="wkEarly">새벽 시간 보기</button>
     </div>
     <div class="wk-scroll" id="wkScroll"></div>
@@ -345,12 +351,12 @@ const DEF_CATS=[
 const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);
 function defaultState(){
   return {cats:DEF_CATS.map((c,i)=>({id:uid(),name:c[0],study:c[1],color:PALETTE[i%PALETTE.length],alias:c[2]})),
-          routines:[],settings:{round10:false,mig1:true},days:{},goals:{},weeks:{}};
+          routines:[],wroutines:[],settings:{round10:false,mig1:true},days:{},goals:{},weeks:{}};
 }
 let state;
 try{ state=JSON.parse(localStorage.getItem(LS)||'null'); }catch(e){ state=null; }
 if(!state||!Array.isArray(state.cats)) state=defaultState();
-state.days=state.days||{}; state.goals=state.goals||{}; state.weeks=state.weeks||{}; state.routines=state.routines||[]; state.settings=state.settings||{round10:false};
+state.days=state.days||{}; state.goals=state.goals||{}; state.weeks=state.weeks||{}; state.routines=state.routines||[]; state.wroutines=Array.isArray(state.wroutines)?state.wroutines:[]; state.settings=state.settings||{round10:false};
 
 
 /* 순공 = 토익만, '공부' 활동 제거 (1회 적용) */
@@ -422,6 +428,7 @@ function queueWrite(key){
 }
 function bodyOf(key){
   if(key==='meta') return {cats:state.cats,routines:state.routines,settings:state.settings,v:1};
+  if(key==='wroutines') return {list:state.wroutines||[],v:1};
   if(key.startsWith('w-')){ const w=state.weeks[key.slice(2)]||{}; return {blocks:w.blocks||[],goals:w.goals||[],review:w.review||'',mod:w.mod||0,v:1}; }
   const dk=key.slice(2); return {items:state.days[dk]||[],goals:state.goals[dk]||[]};
 }
@@ -439,8 +446,8 @@ async function flush(key){
 }
 const isPending=key=>!!(W[key]&&(W[key].pending||W[key].busy));
 const hasWeek=w=>!!w&&((w.blocks&&w.blocks.length)||(w.goals&&w.goals.length)||w.review);
-function hasLocalData(){ return Object.values(state.days).some(a=>a&&a.length)||Object.values(state.goals).some(hasGoal)||Object.values(state.weeks).some(hasWeek)||state.routines.length; }
-function pushAll(){ queueWrite('meta'); Object.keys(state.weeks).forEach(k=>{ if(hasWeek(state.weeks[k])) queueWrite('w-'+k); }); new Set([...Object.keys(state.days),...Object.keys(state.goals)]).forEach(k=>{ if((state.days[k]&&state.days[k].length)||hasGoal(state.goals[k])) queueWrite(dayDoc(k)); }); }
+function hasLocalData(){ return Object.values(state.days).some(a=>a&&a.length)||Object.values(state.goals).some(hasGoal)||Object.values(state.weeks).some(hasWeek)||state.routines.length||state.wroutines.length; }
+function pushAll(){ queueWrite('meta'); if(state.wroutines.length) queueWrite('wroutines'); Object.keys(state.weeks).forEach(k=>{ if(hasWeek(state.weeks[k])) queueWrite('w-'+k); }); new Set([...Object.keys(state.days),...Object.keys(state.goals)]).forEach(k=>{ if((state.days[k]&&state.days[k].length)||hasGoal(state.goals[k])) queueWrite(dayDoc(k)); }); }
 function applySnap(snap){
   const real=!snap.metadata.fromCache;
   if(real){ clearTimeout(dbTimer); }
@@ -451,6 +458,7 @@ function applySnap(snap){
     if(!ids.has('meta')) queueWrite('meta');
     new Set([...Object.keys(state.days),...Object.keys(state.goals)]).forEach(k=>{ if(((state.days[k]&&state.days[k].length)||hasGoal(state.goals[k]))&&!ids.has(dayDoc(k))) queueWrite(dayDoc(k)); });
     Object.keys(state.weeks).forEach(k=>{ if(hasWeek(state.weeks[k])&&!ids.has('w-'+k)) queueWrite('w-'+k); });
+    if(state.wroutines.length&&!ids.has('wroutines')) queueWrite('wroutines');
     setStatus('cloud','☁ 계정에 저장됨');
   }
   let changed=false;
@@ -467,6 +475,9 @@ function applySnap(snap){
       if(JSON.stringify(its)!==JSON.stringify(state.days[k]||[])){ state.days[k]=JSON.parse(JSON.stringify(its)); changed=true; }
       const gl=Array.isArray(d.goals)?d.goals:[];
       if(JSON.stringify(gl)!==JSON.stringify(state.goals[k]||[])){ if(gl.length) state.goals[k]=JSON.parse(JSON.stringify(gl)); else delete state.goals[k]; changed=true; }
+    } else if(id==='wroutines'){
+      const nl=Array.isArray(d.list)?d.list:[];
+      if(JSON.stringify(nl)!==JSON.stringify(state.wroutines)){ state.wroutines=JSON.parse(JSON.stringify(nl)); changed=true; }
     } else if(id.startsWith('w-')){
       const k=id.slice(2);
       const nw={blocks:Array.isArray(d.blocks)?d.blocks:[],goals:Array.isArray(d.goals)?d.goals:[],review:typeof d.review==='string'?d.review:'',mod:d.mod||0};
@@ -998,6 +1009,63 @@ function renderWeekMemo(){
 }
 /* 블록 편집 창 */
 let WB=null;
+/* ----- 주간 계획 루틴 ----- */
+let WR=null, wrUndo=null;
+const wrLabel=b=>b.t||(b.cat&&catById(b.cat)?catName(b.cat):'계획');
+function wrSum(bs){ return bs.length? bs.slice().sort((a,b)=>a.s-b.s).map(b=>fmt(b.s)+'~'+fmtEnd(b.e)+' '+esc(wrLabel(b))).join('<br>') : '<span class="note">계획 없음</span>'; }
+function wrFromRec(r){ return (r.items||[]).filter(i=>i.e!=null&&i.e>i.s).map(i=>({s:i.s,e:Math.min(1440,i.e),t:'',cat:i.cat||''})); }
+function openWkRoutine(){
+  if(!WR){ const di=weekDays().indexOf(todayKey()); const d0=di>=0?di:0; WR={from:d0,to:[d0],over:false,arm:null}; }
+  WR.arm=null; renderWkRoutine();
+}
+function readWkRoutine(){ if(!WR||!$('#wrFrom')) return; WR.from=+$('#wrFrom').value; WR.to=[...document.querySelectorAll('.wrto:checked')].map(x=>+x.value); WR.over=$('#wrOver').checked; WR.name=$('#wrName').value; }
+function renderWkRoutine(){
+  const days=weekDays(), w=getWeek(wkMon);
+  const cnt=i=>(w.blocks||[]).filter(b=>b.d===i).length;
+  const fromOpts=days.map((k,i)=>'<option value="'+i+'"'+(i===WR.from?' selected':'')+'>'+WKD[i]+' '+(+k.slice(5,7))+'/'+(+k.slice(8))+' · 계획 '+cnt(i)+'개</option>').join('');
+  const chips=days.map((k,i)=>'<label><input type="checkbox" class="wrto" value="'+i+'"'+(WR.to.includes(i)?' checked':'')+'>'+WKD[i]+'</label>').join('');
+  const card=(id,name,bs,own)=>'<div class="card mb0 mt"><div class="sec-t" style="margin:0 0 6px;gap:6px;flex-wrap:wrap"><span>'+esc(name)+'</span><span style="display:flex;gap:6px"><button class="btn sm pri" data-a="wrapply" data-v="'+id+'">선택한 요일에 넣기</button>'+
+    (own?'<button class="btn sm danger" data-a="wrdel" data-v="'+id+'">'+(WR.arm===id?'정말 삭제':'삭제')+'</button>':'')+'</span></div><div class="wrsum">'+wrSum(bs)+'</div></div>';
+  const mine=state.wroutines.map(r=>card(r.id,r.name,r.blocks||[],true)).join('');
+  const recs=state.routines.filter(r=>wrFromRec(r).length).map(r=>card('rec:'+r.id,r.name,wrFromRec(r),false)).join('');
+  modal('<div class="sec-t"><span>하루 루틴 저장·불러오기</span><button class="btn sm" data-a="mclose">닫기</button></div>'+
+    '<p class="note" style="margin:-4px 0 6px">자주 쓰는 하루 계획을 저장해 두고, 원하는 요일에 한 번에 넣을 수 있어요. 계획이라 실제 기록·순공시간에는 더해지지 않아요.</p>'+
+    '<div class="wrsec">저장하기</div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><select id="wrFrom" style="flex:1 1 150px">'+fromOpts+'</select><input type="text" id="wrName" placeholder="루틴 이름 (예: 평일 공부 루틴)" value="'+esc(WR.name||'')+'" style="flex:2 1 170px"></div>'+
+    '<div style="text-align:right;margin-top:6px"><button class="btn dark" data-a="wrsave">이 요일 계획을 루틴으로 저장</button></div>'+
+    '<div class="wrsec">불러오기 — 넣을 요일 ('+esc(wkLabelText())+')</div>'+
+    '<div class="wrdays">'+chips+'</div>'+
+    '<label class="sw"><input type="checkbox" id="wrOver"'+(WR.over?' checked':'')+'> 그 요일 기존 계획을 지우고 넣기</label>'+
+    (mine||'<p class="empty">저장된 계획 루틴이 없어요. 위에서 요일을 골라 저장해 보세요.</p>')+
+    (recs?'<div class="wrsec">하루 기록에서 저장한 루틴</div>'+recs:''));
+}
+function wkLabelText(){ const d=weekDays(); return (+d[0].slice(5,7))+'/'+(+d[0].slice(8))+'~'+(+d[6].slice(5,7))+'/'+(+d[6].slice(8)); }
+function wrSave(){
+  readWkRoutine(); const w=getWeek(wkMon);
+  const bs=(w.blocks||[]).filter(b=>b.d===WR.from).sort((a,b)=>a.s-b.s).map(b=>({s:b.s,e:b.e,t:b.t||'',cat:b.cat||''}));
+  if(!bs.length){ toast(WKD[WR.from]+'요일에 저장할 계획이 없어요'); return; }
+  const nm=(WR.name||'').trim()||(WKD[WR.from]+'요일 루틴'); const ex=state.wroutines.find(r=>r.name===nm);
+  if(ex) ex.blocks=bs; else state.wroutines.push({id:uid(),name:nm,blocks:bs});
+  WR.name=''; commit(['wroutines']); renderWkRoutine(); toast('루틴 "'+nm+'" '+(ex?'덮어썼어요':'저장했어요')+' (계획 '+bs.length+'개)');
+}
+function wrApply(id){
+  readWkRoutine();
+  let name, bs;
+  if(id.startsWith('rec:')){ const r=state.routines.find(x=>x.id===id.slice(4)); if(!r) return; name=r.name; bs=wrFromRec(r); }
+  else { const r=state.wroutines.find(x=>x.id===id); if(!r) return; name=r.name; bs=r.blocks||[]; }
+  if(!WR.to.length){ toast('넣을 요일을 먼저 골라 주세요'); return; }
+  const w=editWeek(wkMon); wrUndo={k:wkMon,blocks:JSON.parse(JSON.stringify(w.blocks))};
+  let added=0;
+  WR.to.forEach(d=>{
+    if(WR.over) w.blocks=w.blocks.filter(b=>b.d!==d);
+    bs.forEach(b=>{ if(w.blocks.some(x=>x.d===d&&x.s===b.s&&x.e===b.e&&(x.t||'')===(b.t||'')&&(x.cat||'')===(b.cat||''))) return;
+      w.blocks.push({id:uid(),d,s:b.s,e:b.e,t:b.t||'',cat:b.cat||''}); added++; });
+  });
+  saveWeek(wkMon); closeModal(); renderWeek();
+  const dn=WR.to.slice().sort().map(i=>WKD[i]).join('·');
+  const t=$('#toast'); t.innerHTML='<span>'+esc(dn+'에 "'+name+'" 넣었어요'+(added?'':' (이미 있는 계획이라 추가된 것 없음)'))+'</span><button data-a="wrundo">되돌리기</button>'; t.style.display='flex';
+  clearTimeout(tt); tt=setTimeout(()=>t.style.display='none',7000);
+}
 function openBlock(id,init){
   const w=getWeek(wkMon); const b=id?(w.blocks||[]).find(x=>x.id===id):null; if(id&&!b) return;
   WB=b?JSON.parse(JSON.stringify(b)):Object.assign({id:null,t:'',cat:''},init); WB.arm=false;
@@ -1152,6 +1220,11 @@ document.addEventListener('click',e=>{
     case 'wprev': case 'wnext': wkMon=addDays(wkMon,a==='wprev'?-7:7); renderWeek(); break;
     case 'wthis': wkMon=mondayOf(todayKey()); renderWeek(); break;
     case 'wearly': lsSet('wk-early',lsGet('wk-early')==='1'?'0':'1'); $('#wkScroll').dataset.mon=''; renderWeekGrid(); break;
+    case 'wroutine': openWkRoutine(); break;
+    case 'wrsave': wrSave(); break;
+    case 'wrapply': wrApply(v); break;
+    case 'wrdel': { readWkRoutine(); if(WR.arm!==v){ WR.arm=v; renderWkRoutine(); break; } const r=state.wroutines.find(x=>x.id===v); state.wroutines=state.wroutines.filter(x=>x.id!==v); WR.arm=null; commit(['wroutines']); renderWkRoutine(); if(r) toast('루틴 "'+r.name+'" 삭제'); break; }
+    case 'wrundo': { if(wrUndo){ const w=editWeek(wrUndo.k); w.blocks=wrUndo.blocks; saveWeek(wrUndo.k); wrUndo=null; renderWeek(); toast('되돌렸어요'); } else $('#toast').style.display='none'; break; }
     case 'wadd': { const tk=todayKey(), di=weekDays().indexOf(tk); let s0=9*60; if(di>=0){ s0=Math.min(23*60,Math.ceil((rawNow()+1)/60)*60); } openBlock(null,{d:di>=0?di:0,s:s0,e:Math.min(1440,s0+60)}); break; }
     case 'wbsave': saveBlock(); break;
     case 'wbdel': { if(!WB||!WB.id) break; if(!WB.arm){ readBlockModal(); WB.arm=true; renderBlockModal(); break; }
@@ -1200,7 +1273,8 @@ document.addEventListener('click',e=>{
       if(!confirmImport){ confirmImport=true; renderSet(); $('#bkin').value=txt; break; }
       confirmImport=false; const old=[...Object.keys(state.days),...Object.keys(state.goals)];
       const oldW=Object.keys(state.weeks||{});
-      state={cats:d.cats,routines:d.routines||[],settings:d.settings||{round10:false},days:d.days,goals:d.goals||{},weeks:d.weeks||{}};
+      state={cats:d.cats,routines:d.routines||[],wroutines:Array.isArray(d.wroutines)?d.wroutines:[],settings:d.settings||{round10:false},days:d.days,goals:d.goals||{},weeks:d.weeks||{}};
+      queueWrite('wroutines');
       new Set([...oldW,...Object.keys(state.weeks)]).forEach(k=>queueWrite('w-'+k));
       commit(['meta',...new Set([...old,...Object.keys(state.days),...Object.keys(state.goals)])].map(k=>k==='meta'?k:dayDoc(k)));
       renderSet(); toast('복원했어요'); break; }
