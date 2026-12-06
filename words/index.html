@@ -393,7 +393,7 @@ function backHTML(c){
   let h='';
   if(L.mean.length) h+='<div class="back means">'+L.mean.map(m=>'<div>'+esc(m)+'</div>').join('')+'</div>';
   if(L.note.length) h+='<div class="notes">'+L.note.map(n=>/이렇게 나온다/.test(n)?'<span class="nh">'+esc(n)+'</span>':esc(n)).join('\n')+'</div>';
-  if(L.ex.length) h+='<div class="exs">'+L.ex.map(e=>'<div class="ex"><div class="en">'+esc(e.en)+'</div>'+(e.ko?'<div class="ko">'+esc(e.ko)+'</div>':'')+'</div>').join('')+'</div>';
+  if(L.ex.length&&!/^[\sA-Za-z]/.test(String(c.f))) h+='<div class="exs">'+L.ex.map(e=>'<div class="ex"><div class="en">'+esc(e.en)+'</div>'+(e.ko?'<div class="ko">'+esc(e.ko)+'</div>':'')+'</div>').join('')+'</div>';
   return h;
 }
 function studyHTML(){
