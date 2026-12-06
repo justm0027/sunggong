@@ -276,6 +276,9 @@ function startSession(deckId,reverse){
   session={deck:deckId,reverse:!!reverse,cur:null,turn:0,doneCount:0};
   revealed=false; undoStack=[]; nextCard(); render();
 }
+/* 새 카드 순서: 단어장마다 '랜덤' 선택 가능 (하루 동안은 같은 순서 유지) */
+function randKey(c){ let h=2166136261; const t=c.id+todayKey(); for(let i=0;i<t.length;i++){ h^=t.charCodeAt(i); h=Math.imul(h,16777619)>>>0; } return h; }
+function newOrder(deckId){ const dk=deckById(deckId); return (dk&&dk.rand)? (a,b)=>randKey(a)-randKey(b) : (a,b)=>(a.o||0)-(b.o||0); }
 function pickNext(){
   const now=Date.now(), tm=tomorrow(), id=session.deck;
   const cs=id?deckCards(id):allCards();
@@ -285,7 +288,7 @@ function pickNext(){
   const ts=todayStat(); const lim=S.meta.settings.newPerDay;
   const decksIds=id?[id]:S.meta.decks.map(d=>d.id);
   let news=[];
-  for(const d of decksIds){ const left=Math.max(0,lim-((ts.nb||{})[d]||0)); if(left>0) news=news.concat(cs.filter(c=>c.d===d&&c.s==='n').sort((a,b)=>(a.o||0)-(b.o||0)).slice(0,left)); }
+  for(const d of decksIds){ const left=Math.max(0,lim-((ts.nb||{})[d]||0)); if(left>0) news=news.concat(cs.filter(c=>c.d===d&&c.s==='n').sort(newOrder(d)).slice(0,left)); }
   const wantNew=news.length&&(!rev.length||session.turn%4===3);
   if(wantNew) return news[0];
   if(rev.length) return rev[0];
@@ -510,7 +513,7 @@ function setHTML(){
     '<div class="between" style="margin-top:10px"><label class="sw"><input type="checkbox" data-a="autoSay"'+(st.autoSay?' checked':'')+'> 카드가 나오면 자동으로 발음 듣기</label></div>'+
     '<div class="between" style="margin-top:10px"><span>발음 속도</span><select data-a="rate">'+[0.7,0.8,0.9,1,1.1].map(r=>'<option value="'+r+'"'+(r==st.rate?' selected':'')+'>'+r+'배</option>').join('')+'</select></div>'+
     '<p class="note">버튼 뜻: <b>다시</b> 몰랐어요(곧 다시) · <b>어려움</b> 겨우 기억 · <b>알맞음</b> 기억남 · <b>쉬움</b> 너무 쉬움(오래 뒤에)</p></div>';
-  h+='<div class="card"><div class="sec-t">단어장 관리</div>'+(S.meta.decks.length?S.meta.decks.map(d=>'<div class="deck"><input type="text" value="'+esc(d.name)+'" data-a="deckName" data-v="'+d.id+'" style="flex:1"><span class="note">'+deckCards(d.id).length+'개</span><button class="btn sm danger" data-a="deckDel" data-v="'+d.id+'">삭제</button></div>').join(''):'<p class="note">단어장이 없어요.</p>')+'</div>';
+  h+='<div class="card"><div class="sec-t">단어장 관리</div>'+(S.meta.decks.length?S.meta.decks.map(d=>'<div class="deck"><input type="text" value="'+esc(d.name)+'" data-a="deckName" data-v="'+d.id+'" style="flex:1"><label class="sw" title="새 카드를 무작위 순서로"><input type="checkbox" data-a="deckRand" data-v="'+d.id+'"'+(d.rand?' checked':'')+'> 랜덤</label><span class="note">'+deckCards(d.id).length+'개</span><button class="btn sm danger" data-a="deckDel" data-v="'+d.id+'">삭제</button></div>').join(''):'<p class="note">단어장이 없어요.</p>')+'</div>';
   h+='<div class="card"><div class="sec-t">계정</div>'+(account?'<p class="note">'+esc(account.email)+' 로 로그인됨 — 순공 기록표와 같은 계정이에요.</p><button class="btn sm" data-a="logout">로그아웃</button>':'<p class="note">로그인 전이라 이 기기에만 저장돼요.</p>')+'</div>';
   return h;
 }
@@ -595,7 +598,8 @@ document.addEventListener('change',e=>{
     case 'newPerDay': st.newPerDay=Math.max(0,Math.min(500,+el.value||0)); commit(['meta']); break;
     case 'autoSay': st.autoSay=el.checked; commit(['meta']); break;
     case 'rate': st.rate=+el.value; commit(['meta']); say('Hello'); break;
-    case 'deckName': { const d=deckById(v); if(d&&el.value.trim()){ d.name=el.value.trim(); commit(['meta']); } break; }
+    case 'deckRand': { const d=deckById(v); if(d){ d.rand=el.checked; commit(['meta']); toast(el.checked?'"'+d.name+'" 새 카드를 랜덤으로 보여 줘요':'"'+d.name+'" 새 카드를 순서대로 보여 줘요'); } break; }
+      case 'deckName': { const d=deckById(v); if(d&&el.value.trim()){ d.name=el.value.trim(); commit(['meta']); } break; }
   }
 });
 let qT=null;
