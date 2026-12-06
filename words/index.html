@@ -60,10 +60,17 @@ h1{font-size:21px;font-weight:900;margin:0;letter-spacing:-.5px}
 .study{display:flex;flex-direction:column;gap:12px}
 .sbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .flash{background:var(--card);border:1px solid var(--line);border-radius:26px;box-shadow:0 3px 0 #f1d9d0;min-height:46vh;padding:26px 20px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.front{font-size:clamp(30px,8vw,46px);font-weight:900;font-family:'Noto Sans KR';letter-spacing:-.5px;word-break:break-word;white-space:pre-line}
-.front.small{font-size:clamp(20px,5.5vw,28px)}
+.front{font-size:clamp(34px,9vw,54px);font-weight:900;font-family:'Noto Sans KR';letter-spacing:-.5px;word-break:break-word;white-space:pre-line}
+.front.small{font-size:clamp(22px,6vw,32px)}
+.frow{display:flex;align-items:center;justify-content:center;gap:14px;width:100%}
+.frow .front{min-width:0}
+.frow .say{flex:0 0 auto}
+.front.hz1{font-size:clamp(96px,30vw,170px);line-height:1.05;font-weight:700}
+.front.hz2{font-size:clamp(76px,22vw,140px);line-height:1.05;font-weight:700}
+.front.hz4{font-size:clamp(54px,15vw,104px);line-height:1.1;font-weight:700}
+.front.hz8{font-size:clamp(44px,12vw,84px);line-height:1.15;font-weight:700}
 .hr{width:60%;border-top:2px dashed var(--line)}
-.back{font-size:clamp(20px,5.5vw,26px);font-weight:700;font-family:'Noto Sans KR';white-space:pre-line;word-break:break-word}
+.back{font-size:clamp(24px,6.6vw,36px);line-height:1.45;font-weight:700;font-family:'Noto Sans KR';white-space:pre-line;word-break:break-word}
 .extra{font-size:16px;color:var(--sub);white-space:pre-line;line-height:1.6;max-width:560px}
 .means{display:flex;flex-direction:column;gap:4px}
 .notes{font-size:15.5px;line-height:1.65;white-space:pre-line;max-width:600px;color:var(--ink)}
@@ -73,7 +80,7 @@ h1{font-size:21px;font-weight:900;margin:0;letter-spacing:-.5px}
 .ex .en{font-size:16px;line-height:1.5}
 .ex .ko{font-size:14px;color:var(--sub);margin-top:2px;line-height:1.5}
 .extag{font-size:12px;color:var(--sub)}
-.say{border:0;background:#fbf1ee;border-radius:99px;width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink)}
+.say{border:0;background:#fbf1ee;border-radius:99px;width:52px;height:52px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink)}
 .grade{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .grade button{border:0;border-radius:16px;padding:10px 4px;min-height:64px;font:inherit;font-weight:900;font-size:16px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
 .grade button small{font-weight:500;font-size:12px;opacity:.85}
@@ -331,6 +338,7 @@ function say(text){
   }catch(e){}
 }
 
+function frontCls(t){t=String(t);const hz=(t.match(/[\u3400-\u9fff\uf900-\ufaff]/g)||[]).length;const other=t.replace(/[\u3400-\u9fff\uf900-\ufaff\s\/·,()]/g,'').length;if(hz&&!other){return hz<=1?' hz1':hz<=2?' hz2':hz<=4?' hz4':' hz8';}return t.length>24?' small':'';}
 /* ================= 화면 ================= */
 let tab='home', listQ='', listDeck='', openId=null;
 function render(){
@@ -402,8 +410,8 @@ function studyHTML(){
   const front=session.reverse?meanText(c):c.f;
   const tag=c.s==='n'?'<span class="tag t-n">새 카드</span>':(c.s==='r'?'<span class="tag t-r">복습</span>':'<span class="tag t-l">학습 중</span>');
   h+='<div class="flash" data-a="reveal"><div>'+tag+(d?'<span class="note" style="margin-left:6px">'+esc(d.name)+'</span>':'')+'</div>'+
-     '<div class="front'+(String(front).length>24?' small':'')+'">'+esc(stripPron(front))+'</div>'+
-     (!session.reverse?'<button class="say" data-a="say" aria-label="발음 듣기">'+SVG_SPK+'</button>':'');
+     '<div class="frow"><div class="front'+frontCls(stripPron(front))+'">'+esc(stripPron(front))+'</div>'+
+     (!session.reverse?'<button class="say" data-a="say" aria-label="발음 듣기">'+SVG_SPK+'</button>':'')+'</div>';
   if(revealed){
     h+='<div class="hr"></div>'+(session.reverse?'<div class="back">'+esc(c.f)+'</div><button class="say" data-a="say" aria-label="발음 듣기">'+SVG_SPK+'</button>':'')+backHTML(c)+(c.x?'<div class="extag">'+esc(stripPron(c.x))+'</div>':'');
   } else h+='<span class="note">카드를 누르거나 아래 버튼으로 정답 보기</span>';
