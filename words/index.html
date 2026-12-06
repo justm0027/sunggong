@@ -623,7 +623,7 @@ document.addEventListener('keydown',e=>{
 
 render();
 window.SG={attachSync,detachSync,resetLocal,setStatus,setAccount:a=>{account=a; if(tab==='set') render();}};
-window.__v={layout,parse:parseDelimited,schedule,S:()=>S,prepImport,doImport:()=>doImport()};
+window.__v={layout,parse:parseDelimited,schedule,S:()=>S,prepImport,doImport:()=>doImport(),commit:k=>commit(k),reindex:()=>reindex(),render:()=>render()};
 })();
 </script>
 <script type="module">
