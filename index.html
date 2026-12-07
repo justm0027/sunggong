@@ -74,7 +74,7 @@ h1 small{font-weight:500;color:var(--sub);font-size:12px;margin-left:6px}
 .fix{display:flex;gap:6px;justify-content:flex-end;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
 .rec .x{border:0;background:none;color:#b9b2a2;font-size:16px;padding:2px 6px;cursor:pointer;border-radius:6px;flex:none}
 .rec .x:hover{color:var(--bad);background:#f6e3e3}
-.chip.end{background:var(--ink);color:#fff;border-color:var(--ink);grid-column:1/-1}
+.chip.end{background:var(--ink);color:#fff;border-color:var(--ink)}
 .chip .st{font-size:14px;color:var(--acc);font-weight:700}
 #preview:empty{display:none}
 .pv{border:2px solid var(--acc);background:var(--acc2);border-radius:14px;padding:12px;margin-top:10px}
@@ -123,9 +123,16 @@ select,input[type=text],input[type=date],input[type=month],textarea{font:inherit
 .ctab td.n{text-align:right;font-family:var(--mono);white-space:nowrap}
 .share{height:7px;background:#eee9dc;border-radius:4px;overflow:hidden;min-width:60px}
 .share i{display:block;height:100%}
-.catrow{display:grid;grid-template-columns:34px 1fr auto auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line)}
+.catrow{display:grid;grid-template-columns:auto 30px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line)}
 .catrow input[type=color]{width:30px;height:30px;border:0;padding:0;background:none;cursor:pointer}
-.catrow .al{grid-column:2/5;font-size:12px}
+.catrow .al{grid-column:3/6;font-size:12px}
+.catrow input[type=text]{min-width:0;width:100%;box-sizing:border-box}
+.mv{display:flex;flex-direction:column;gap:2px}
+.mv button{width:34px;height:24px;border:1.5px solid var(--line);background:#fff;border-radius:7px;font-size:11px;line-height:1;cursor:pointer;color:var(--ink);padding:0}
+.mv button:disabled{opacity:.3;cursor:default}
+.hidcat{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.hidcat .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.hidcat span.n{flex:1}
 .catrow .al input{width:100%;font-size:12.5px}
 .sw{display:inline-flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;white-space:nowrap;user-select:none}
 .sw input{width:17px;height:17px;accent-color:var(--acc)}
@@ -552,7 +559,7 @@ function resolveHour(h,m,p,now){
 }
 function findCat(text){
   const pairs=[];
-  state.cats.forEach(c=>{ pairs.push([c.name,c]); (c.alias||[]).forEach(a=>{ if(a&&a.trim()) pairs.push([a.trim(),c]); }); });
+  state.cats.forEach(c=>{ if(c.hidden) return; pairs.push([c.name,c]); (c.alias||[]).forEach(a=>{ if(a&&a.trim()) pairs.push([a.trim(),c]); }); });
   pairs.sort((x,y)=>y[0].length-x[0].length);
   const low=text.toLowerCase(); let best=null;
   for(const [w,c] of pairs){ const i=low.indexOf(w.toLowerCase()); if(i>=0&&(!best||i<best.i||(i===best.i&&w.length>best.w.length))) best={i,w,c}; }
@@ -649,7 +656,7 @@ function tpRead(el){ return (+el.querySelector('[data-part=h]').value)*60+(+el.q
 let P=null;
 function catOptions(sel,newName){
   let o='<option value="">활동 선택…</option>';
-  state.cats.forEach(c=>o+='<option value="'+c.id+'"'+(c.id===sel?' selected':'')+'>'+esc(c.name)+(c.study?' ★':'')+'</option>');
+  state.cats.forEach(c=>{ if(c.hidden&&c.id!==sel) return; o+='<option value="'+c.id+'"'+(c.id===sel?' selected':'')+'>'+esc(c.name)+(c.study?' ★':'')+'</option>'; });
   if(newName) o+='<option value="__new"'+(!sel?' selected':'')+'>＋ 새 활동 "'+esc(newName)+'"</option>';
   return o;
 }
@@ -711,7 +718,7 @@ function savePreview(){
     if(!P.newName) return;
     let c=state.cats.find(x=>x.name===P.newName);
     snapshotDay();
-    if(!c){ c={id:uid(),name:P.newName,study:!!P.newStudy,color:PALETTE[state.cats.length%PALETTE.length],alias:[]}; state.cats.push(c); }
+    if(!c){ c={id:uid(),name:P.newName,study:!!P.newStudy,color:PALETTE[state.cats.length%PALETTE.length],alias:[]}; state.cats.push(c); } else if(c.hidden) delete c.hidden;
     P.cat=c.id; commit(['meta']);
   } else snapshotDay();
   let msg='';
@@ -748,8 +755,8 @@ function quickEnd(id){
 let openRow=null;
 function renderChips(){
   const running=items().filter(i=>i.e==null);
-  let h=state.cats.map(c=>'<button class="chip" data-a="qs" data-v="'+c.id+'"><span class="dot" style="background:'+c.color+'"></span>'+esc(c.name)+(c.study?' <span class="st">★</span>':'')+'</button>').join('');
-  if(running.length) h='<button class="chip end" data-a="qe" data-v="'+running.sort((a,b)=>b.s-a.s)[0].id+'">■ 지금 끝내기</button>'+h;
+  let h=state.cats.filter(c=>!c.hidden).map(c=>'<button class="chip" data-a="qs" data-v="'+c.id+'"><span class="dot" style="background:'+c.color+'"></span>'+esc(c.name)+(c.study?' <span class="st">★</span>':'')+'</button>').join('');
+  if(running.length) h+='<button class="chip end" data-a="qe" data-v="'+running.sort((a,b)=>b.s-a.s)[0].id+'">■ 지금 끝내기</button>';
   $('#chips').innerHTML=h;
   $('#fix').innerHTML='<button class="btn sm" data-a="undo"'+(undos.length?'':' disabled')+'>↶ 되돌리기</button><button class="btn sm danger" data-a="dellast"'+(items().length?'':' disabled')+'>✕ 마지막 기록 삭제</button>';
 }
@@ -934,16 +941,21 @@ function monthText(){
 }
 
 /* ---------- 설정 ---------- */
-let confirmImport=false;
+let confirmImport=false, catDelArm=null;
+function moveCat(id,dir){ const vis=state.cats.filter(c=>!c.hidden); const i=vis.findIndex(c=>c.id===id), j=i+dir; if(i<0||j<0||j>=vis.length) return;
+  const a=state.cats.indexOf(vis[i]), b=state.cats.indexOf(vis[j]); [state.cats[a],state.cats[b]]=[state.cats[b],state.cats[a]]; commit(['meta']); renderSet(); }
 function renderSet(){
   let h='<div class="card"><div class="sec-t">활동 관리<span class="note">★순공 체크 = 순공 합계에 포함</span></div>';
-  h+=state.cats.map(c=>'<div class="catrow"><input type="color" value="'+c.color+'" data-a="ccolor" data-v="'+c.id+'">'+
+  const vis=state.cats.filter(c=>!c.hidden), hid=state.cats.filter(c=>c.hidden);
+  h+=vis.map((c,i)=>'<div class="catrow"><div class="mv"><button data-a="cup" data-v="'+c.id+'" aria-label="위로"'+(i?'':' disabled')+'>▲</button><button data-a="cdown" data-v="'+c.id+'" aria-label="아래로"'+(i<vis.length-1?'':' disabled')+'>▼</button></div><input type="color" value="'+c.color+'" data-a="ccolor" data-v="'+c.id+'">'+
     '<input type="text" value="'+esc(c.name)+'" data-a="cname" data-v="'+c.id+'">'+
     '<label class="sw"><input type="checkbox" data-a="cstudy" data-v="'+c.id+'"'+(c.study?' checked':'')+'>★순공</label>'+
-    '<button class="btn sm ghost danger" data-a="cdel" data-v="'+c.id+'">삭제</button>'+
+    '<button class="btn sm ghost danger" data-a="cdel" data-v="'+c.id+'">'+(catDelArm===c.id?'정말 삭제':'삭제')+'</button>'+
     '<div class="al"><input type="text" value="'+esc((c.alias||[]).join(', '))+'" data-a="calias" data-v="'+c.id+'" placeholder="비슷한 말 (쉼표로 구분) — 예: 밥, 점심"></div></div>').join('');
   h+='<div style="display:flex;gap:8px;margin-top:12px"><input type="text" id="newcat" placeholder="새 활동 이름 (예: 화학)" style="flex:1"><label class="sw"><input type="checkbox" id="newcatstudy">★순공</label><button class="btn dark" data-a="cadd">추가</button></div>';
-  h+='<p class="note">‘비슷한 말’을 넣어두면 다르게 입력해도 같은 활동으로 인식해요. 순공 포함 여부를 바꾸면 지난 기록 합계도 바로 바뀝니다.</p></div>';
+  h+='<p class="note">▲▼로 하루 기록 화면의 버튼 순서를 바꿔요. ‘비슷한 말’을 넣어두면 다르게 입력해도 같은 활동으로 인식해요. 순공 포함 여부를 바꾸면 지난 기록 합계도 바로 바뀝니다. 기록에 쓰인 활동을 삭제하면 버튼만 사라지고 지난 기록·통계에는 그대로 남아요.</p>';
+  if(hid.length) h+='<div class="sec-t" style="margin-top:14px">삭제한 활동<span class="note">지난 기록에만 남아 있어요</span></div>'+hid.map(c=>'<div class="hidcat"><span class="dot" style="background:'+c.color+'"></span><span class="n">'+esc(c.name)+'</span><button class="btn sm" data-a="cshow" data-v="'+c.id+'">다시 버튼으로</button></div>').join('');
+  h+='</div>';
   h+='<div class="card"><div class="sec-t">입력 설정</div><label class="sw"><input type="checkbox" data-a="round10"'+(state.settings.round10?' checked':'')+'> "지금" 시각을 10분 단위로 맞추기 (예: 13:07 → 13:10)</label>'+
     '<p class="note">끄면 실제 분까지 기록하고, 시간 선택 칸은 언제나 10분 단위(±10)로 고칠 수 있어요.</p></div>';
   h+='<div class="card"><div class="sec-t">계정·동기화</div>'+(account?'<p class="note">'+esc(account.email)+' 로 로그인됨 — 폰·아이패드·맥에서 같은 계정으로 로그인하면 기록이 함께 보여요.</p><button class="btn sm" data-a="logout">로그아웃</button>':'<p class="note">동기화 설정 전이라 이 기기에만 저장돼요.</p>')+'</div>';
@@ -1100,7 +1112,7 @@ function readBlockModal(){ if(!WB||!$('#wbT')) return; WB.t=$('#wbT').value.trim
 function wbDurText(){ return WB.e>WB.s?('길이 '+dur(WB.e-WB.s)):'종료가 시작보다 늦어야 해요'; }
 function renderBlockModal(){
   const days=weekDays();
-  const catOpts='<option value="">활동 선택 안 함 (기본 보라)</option>'+state.cats.map(c=>'<option value="'+c.id+'"'+(c.id===WB.cat?' selected':'')+'>'+esc(c.name)+'</option>').join('');
+  const catOpts='<option value="">활동 선택 안 함 (기본 보라)</option>'+state.cats.filter(c=>!c.hidden||c.id===WB.cat).map(c=>'<option value="'+c.id+'"'+(c.id===WB.cat?' selected':'')+'>'+esc(c.name)+'</option>').join('');
   modal('<div class="sec-t"><span>'+(WB.id?'계획 수정':'계획 추가')+'</span><button class="btn sm" data-a="mclose">닫기</button></div>'+
     '<p class="note" style="margin:-4px 0 6px">계획은 실제 기록·순공시간에 더해지지 않아요.</p>'+
     '<div class="wf"><label class="wl" for="wbT">제목</label><input type="text" id="wbT" value="'+esc(WB.t)+'" placeholder="예: 화학 공부, 점심" maxlength="40" autocomplete="off" enterkeyhint="done"></div>'+
@@ -1358,11 +1370,20 @@ document.addEventListener('click',e=>{
     case 'mprev': case 'mnext': { const [y,m]=curMonth.split('-').map(Number); const d=new Date(y,m-1+(a==='mprev'?-1:1),1); curMonth=d.getFullYear()+'-'+pad(d.getMonth()+1); renderMonth(); break; }
     case 'mcopy': copyText(monthText(),'월간 통계 복사'); break;
     case 'goday': cur=v; setTab('day'); break;
-    case 'cadd': { const nm=$('#newcat').value.trim(); if(!nm) break; if(state.cats.some(c=>c.name===nm)){ toast('이미 있는 활동이에요'); break; }
+    case 'cadd': { const nm=$('#newcat').value.trim(); if(!nm) break; const ex=state.cats.find(c=>c.name===nm);
+      if(ex&&ex.hidden){ delete ex.hidden; commit(['meta']); renderSet(); toast('"'+nm+'" 버튼을 다시 보이게 했어요'); break; }
+      if(ex){ toast('이미 있는 활동이에요'); break; }
       state.cats.push({id:uid(),name:nm,study:$('#newcatstudy').checked,color:PALETTE[state.cats.length%PALETTE.length],alias:[]}); commit(['meta']); renderSet(); break; }
-    case 'cdel': { const used=Object.values(state.days).some(a=>a.some(i=>i.cat===v))||state.routines.some(r=>r.items.some(i=>i.cat===v));
-      if(used){ toast('기록에 쓰인 활동은 삭제할 수 없어요 (이름은 바꿀 수 있어요)'); break; }
-      state.cats=state.cats.filter(c=>c.id!==v); commit(['meta']); renderSet(); break; }
+    case 'cdel': { const c=catById(v); if(!c) break;
+      if(catDelArm!==v){ catDelArm=v; renderSet(); break; } catDelArm=null;
+      if(items().some(i=>i.cat===v&&i.e==null)){ toast('지금 진행 중인 활동이라 먼저 끝내 주세요'); renderSet(); break; }
+      const used=Object.values(state.days).some(a=>a.some(i=>i.cat===v))||state.routines.some(r=>r.items.some(i=>i.cat===v))||Object.values(state.weeks||{}).some(w=>(w.blocks||[]).some(b=>b.cat===v))||(state.wroutines||[]).some(r=>(r.blocks||[]).some(b=>b.cat===v));
+      if(used){ c.hidden=true; toast('"'+c.name+'" 버튼을 지웠어요. 지난 기록에는 그대로 남아요'); }
+      else { state.cats=state.cats.filter(x=>x.id!==v); toast('"'+c.name+'" 삭제'); }
+      commit(['meta']); renderSet(); break; }
+    case 'cshow': { const c=catById(v); if(c){ delete c.hidden; commit(['meta']); renderSet(); toast('"'+c.name+'" 버튼을 다시 보이게 했어요'); } break; }
+    case 'cup': moveCat(v,-1); break;
+    case 'cdown': moveCat(v,1); break;
     case 'bkcopy': copyText(JSON.stringify(state),'백업 복사'); break;
     case 'bkload': {
       const txt=$('#bkin').value.trim(); if(!txt){ toast('백업 내용을 붙여넣어 주세요'); break; }
