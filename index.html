@@ -1262,7 +1262,9 @@ function renderTimer(){
     '<div class="tm-bar"><i id="tmBar" style="width:'+pct+'%"></i></div>'+
     (lock?'':'<div class="tm-pre">'+TM_PRE[m].map(x=>'<button data-a="tmpre" data-v="'+x+'" class="'+(TM.min[m]===x?'on':'')+'">'+x+'분</button>').join('')+
       '<span class="note">직접</span><input type="number" min="1" max="240" inputmode="numeric" data-a="tmmin" value="'+TM.min[m]+'"><span class="note">분</span></div>'+
-      '<div class="tm-snd">알람 소리 <select data-a="tmsnd">'+Object.keys(TM_SND).map(k=>'<option value="'+k+'"'+(TM.snd[m]===k?' selected':'')+'>'+TM_SND[k]+'</option>').join('')+'</select><button class="btn sm ghost" data-a="tmtest">🔊 미리 듣기</button></div>');
+      '<div class="tm-snd">알람 소리 <select data-a="tmsnd">'+Object.keys(TM_SND).map(k=>'<option value="'+k+'"'+(TM.snd[m]===k?' selected':'')+'>'+TM_SND[k]+'</option>').join('')+'</select><button class="btn sm ghost" data-a="tmtest">🔊 미리 듣기</button></div>'+
+      '<label class="sw" style="margin-top:8px;white-space:normal"><input type="checkbox" data-a="tmsys"'+(TM.sys?' checked':'')+'> 📱 화면을 닫아도 울리게 (시작할 때 시계 앱 타이머도 같이 켜기)</label>'+
+      (TM.sys?'<p class="note" style="margin:4px 0 0">아이패드·아이폰 전용이에요. 단축어 앱에 ‘순공타이머’ 단축어가 있어야 해요. 일시정지·취소는 시계 앱 타이머에 반영되지 않으니 시계 앱에서 따로 꺼 주세요.</p>':''));
   tmPill();
 }
 function tmPill(){ const p=$('#tmPill'); if(!p) return; const show=(TM.st==='run'||TM.st==='pause'||TM.st==='done')&&tab!=='day';
@@ -1274,7 +1276,8 @@ function tmUpdate(){
   tmPill();
 }
 function tmLoop(on){ clearInterval(tmTick); tmTick=null; if(on) tmTick=setInterval(tmUpdate,250); }
-function tmStart(ms){ tmUnlock(); TM.total=ms; TM.endAt=Date.now()+ms; TM.st='run'; tmSave(); tmLoop(true); tmWakeOn(); renderTimer(); }
+function tmStart(ms){ tmUnlock(); TM.total=ms; TM.endAt=Date.now()+ms; TM.st='run'; tmSave(); tmLoop(true); tmWakeOn(); renderTimer();
+  if(TM.sys){ const n=Math.max(1,Math.round(ms/60000)); try{ location.href='shortcuts://run-shortcut?name='+encodeURIComponent('순공타이머')+'&input=text&text='+n; }catch(e){} } }
 function tmFinish(ring){
   TM.st='done'; TM.left=0; tmSave(); tmLoop(false); renderTimer();
   const mins=Math.round(TM.total/60000);
@@ -1324,7 +1327,7 @@ document.addEventListener('click',e=>{
     case 'tmstart': { const inp=document.querySelector('[data-a=tmmin]'); if(inp){ const n=Math.round(+inp.value); if(n>=1&&n<=240) TM.min[TM.mode]=n; } tmStart(TM.min[TM.mode]*60000); break; }
     case 'tmpause': TM.left=Math.max(0,TM.endAt-Date.now()); TM.st='pause'; tmSave(); tmLoop(false); tmWakeOff(); renderTimer(); break;
     case 'tmresume': tmUnlock(); TM.endAt=Date.now()+TM.left; TM.st='run'; tmSave(); tmLoop(true); tmWakeOn(); renderTimer(); break;
-    case 'tmreset': case 'tmstop': tmStop(); break;
+    case 'tmreset': case 'tmstop': { const wasRun=a==='tmreset'&&TM.sys; tmStop(); if(wasRun) toast('시계 앱 타이머는 따로 꺼 주세요'); break; }
     case 'tmtest': tmUnlock(); playSnd(TM.snd[TM.mode]); break;
     case 'tmgo': setTab('day'); setTimeout(()=>{ const t=$('#timer'); if(t) t.scrollIntoView({block:'center',behavior:'smooth'}); },60); break;
     case 'wprev': case 'wnext': wkMon=addDays(wkMon,a==='wprev'?-7:7); renderWeek(); break;
@@ -1407,6 +1410,7 @@ document.addEventListener('change',e=>{
   const tp=el.closest('.tp'); if(tp){ onPick(tp.dataset.tp,tpRead(tp)); return; }
   const a=el.dataset.a, v=el.dataset.v; if(!a) return;
   if(a==='tmmin'){ const n=Math.round(+el.value); if(n>=1&&n<=240){ TM.min[TM.mode]=n; tmSave(); document.querySelectorAll('[data-a=tmpre]').forEach(x=>x.classList.toggle('on',+x.dataset.v===n)); const bg=$('#tmBig'); if(bg&&TM.st==='idle') bg.firstChild.nodeValue=mmss(n*60000); } else { el.value=TM.min[TM.mode]; toast('1~240분 사이로 적어 주세요'); } return; }
+  if(a==='tmsys'){ TM.sys=el.checked; tmSave(); renderTimer(); if(TM.sys) toast('다음 시작부터 시계 앱 타이머도 같이 켜져요'); return; }
   if(a==='tmsnd'){ TM.snd[TM.mode]=el.value; tmSave(); tmUnlock(); playSnd(el.value); return; }
   const c=v&&catById(v);
   switch(a){
