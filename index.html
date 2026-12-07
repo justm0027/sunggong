@@ -249,6 +249,30 @@ body.wk-wide .wrap{max-width:1180px}
 .wrdays label:has(input:checked){background:var(--acc);border-color:var(--acc);color:#fff}
 .wrsum{font-family:var(--mono);font-size:12.5px;line-height:1.55}
 .wrsec{font-size:13px;font-weight:700;color:var(--mut,#7a6f88);margin:14px 0 2px}
+/* ===== 타이머 ===== */
+.tm-mode{display:flex;gap:6px;margin-bottom:10px}
+.tm-mode button{flex:1;border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:9px 6px;font:inherit;font-size:15px;font-weight:700;cursor:pointer;color:var(--ink)}
+.tm-mode button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.tm-main{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.tm-big{font-family:var(--mono);font-size:44px;font-weight:700;letter-spacing:1px;min-width:150px;line-height:1.1}
+.tm-big.run{color:var(--acc)}
+.tm-big small{display:block;font-family:inherit;font-size:12.5px;font-weight:600;color:#8a7f99;letter-spacing:0}
+.tm-btns{display:flex;gap:6px;flex-wrap:wrap;flex:1;justify-content:flex-end}
+.tm-btns .btn{min-width:84px}
+.tm-pre{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.tm-pre button{border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:6px 11px;font:inherit;font-size:14px;cursor:pointer}
+.tm-pre button.on{border-color:var(--acc);color:var(--acc);font-weight:700}
+.tm-pre input{width:64px;padding:6px 8px;font:inherit;font-size:14px;border:1.5px solid var(--line);border-radius:10px;text-align:center}
+.tm-snd{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:13px;color:#6f6480}
+.tm-snd select{font:inherit;font-size:13px;padding:5px 8px;border:1.5px solid var(--line);border-radius:10px;background:#fff}
+.tm-bar{height:6px;border-radius:6px;background:#efe7fa;margin-top:10px;overflow:hidden}
+.tm-bar i{display:block;height:100%;background:var(--acc);border-radius:6px;transition:width .3s linear}
+#tmPill{position:fixed;right:14px;bottom:calc(74px + env(safe-area-inset-bottom));z-index:40;display:none;align-items:center;gap:6px;background:var(--ink);color:#fff;border:0;border-radius:999px;padding:9px 14px;font:inherit;font-size:15px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.22);cursor:pointer;font-variant-numeric:tabular-nums}
+.tm-ring{text-align:center;padding:8px 0 4px}
+.tm-ring .ico{font-size:46px;animation:tmshake .5s ease-in-out infinite alternate}
+@keyframes tmshake{from{transform:rotate(-12deg)}to{transform:rotate(12deg)}}
+.tm-ring h3{margin:8px 0 4px;font-size:20px}
+.tm-ring p{margin:0 0 14px;color:#6f6480;font-size:14px}
 </style>
 </head>
 <body>
@@ -280,6 +304,8 @@ body.wk-wide .wrap{max-width:1180px}
       <div class="chips" id="chips"></div>
       <div class="fix" id="fix"></div>
     </div>
+
+    <div class="card" id="timer"></div>
 
     <div class="card" id="summary"></div>
 
@@ -329,6 +355,7 @@ body.wk-wide .wrap{max-width:1180px}
     <button type="button" class="linkbtn" id="lgReset">비밀번호 잊음</button>
   </div>
 </form></div>
+<button id="tmPill" data-a="tmgo" aria-label="타이머로 이동"></button>
 <div id="toast"></div>
 <div id="modal"><div class="box" id="mbox"></div></div>
 
@@ -1185,6 +1212,71 @@ function addWeekGoal(){
   const w=editWeek(wkMon); w.goals.push({id:uid(),t,d:false}); saveWeek(wkMon); lsSet('wk-open-goals','1'); renderWeekMemo(); const n=$('#wgNew'); if(n) n.focus();
 }
 
+/* ---------- 공부·휴식 타이머 (이 기기에만 저장, 기록·순공과 별개) ---------- */
+const TMK='sg-timer';
+const TM_PRE={study:[25,50,60,90],break:[5,10,15,20]};
+const TM_SND={low:'낮은 종소리',deep:'낮은 북소리',bell:'맑은 차임'};
+let TM=(()=>{ let t=null; try{ t=JSON.parse(localStorage.getItem(TMK)||'null'); }catch(e){}
+  t=Object.assign({mode:'study',min:{study:50,break:10},snd:{study:'low',break:'bell'},st:'idle',endAt:0,left:0,total:0},t||{});
+  t.min=Object.assign({study:50,break:10},t.min); t.snd=Object.assign({study:'low',break:'bell'},t.snd); return t; })();
+const tmSave=()=>{ try{ localStorage.setItem(TMK,JSON.stringify(TM)); }catch(e){} };
+let AC=null, tmTick=null, tmRingT=null, tmWake=null;
+function audio(){ try{ if(!AC){ const C=window.AudioContext||window.webkitAudioContext; if(C) AC=new C(); } if(AC&&AC.state!=='running') AC.resume(); }catch(e){} return AC; }
+function tmUnlock(){ const c=audio(); if(!c) return; try{ const b=c.createBuffer(1,1,22050), s=c.createBufferSource(); s.buffer=b; s.connect(c.destination); s.start(0); }catch(e){} }
+function tone(f,t0,d,vol,type){ const c=AC; const o=c.createOscillator(), g=c.createGain(); o.type=type||'sine'; o.frequency.setValueAtTime(f,t0);
+  g.gain.setValueAtTime(0.0001,t0); g.gain.exponentialRampToValueAtTime(vol,t0+0.025); g.gain.exponentialRampToValueAtTime(0.0001,t0+d);
+  o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0+d+0.05); }
+function playSnd(k){ const c=audio(); if(!c) return; const t=c.currentTime+0.05;
+  if(k==='bell'){ [784,988,1319].forEach((f,i)=>{ tone(f,t+i*0.28,1.1,0.32); tone(f*2,t+i*0.28,0.5,0.05); }); }
+  else if(k==='deep'){ [0,0.55,1.1].forEach(d=>{ tone(147,t+d,0.5,0.7,'triangle'); tone(98,t+d,0.45,0.5); tone(294,t+d,0.25,0.12); }); }
+  else { [0,1.0].forEach(d=>{ tone(196,t+d,1.8,0.6); tone(392,t+d,1.3,0.22,'triangle'); tone(294,t+d,1.0,0.1); }); }
+}
+const tmLeft=()=>TM.st==='run'?Math.max(0,TM.endAt-Date.now()):TM.st==='pause'?TM.left:TM.st==='done'?0:TM.min[TM.mode]*60000;
+const mmss=ms=>{ const s=Math.ceil(ms/1000), h=Math.floor(s/3600), m=Math.floor(s%3600/60), r=s%60; return (h?h+':'+pad(m):m)+':'+pad(r); };
+const tmName=m=>m==='study'?'공부':'쉬는';
+async function tmWakeOn(){ try{ if('wakeLock' in navigator&&!tmWake&&document.visibilityState==='visible'){ tmWake=await navigator.wakeLock.request('screen'); tmWake.addEventListener('release',()=>{ tmWake=null; }); } }catch(e){ tmWake=null; } }
+function tmWakeOff(){ try{ if(tmWake) tmWake.release(); }catch(e){} tmWake=null; }
+function renderTimer(){
+  const el=$('#timer'); if(!el) return; const m=TM.mode, busy=TM.st==='run'||TM.st==='pause', left=tmLeft();
+  const tot=busy?TM.total:TM.min[m]*60000, pct=busy?Math.max(0,Math.min(100,100-left/tot*100)):0;
+  const sub=TM.st==='run'?(tmName(m)+' 시간 · '+fmt(new Date(TM.endAt).getHours()*60+new Date(TM.endAt).getMinutes())+'에 알람'):TM.st==='pause'?'일시정지됨':TM.st==='done'?'끝났어요':(tmName(m)+' 시간 타이머');
+  let btn='';
+  if(TM.st==='run') btn='<button class="btn" data-a="tmpause">일시정지</button><button class="btn" data-a="tmreset">취소</button>';
+  else if(TM.st==='pause') btn='<button class="btn pri" data-a="tmresume">계속</button><button class="btn" data-a="tmreset">취소</button>';
+  else if(TM.st==='done') btn='<button class="btn pri" data-a="tmstop">알람 끄기</button>';
+  else btn='<button class="btn pri" data-a="tmstart">▶ 시작</button>';
+  const lock=busy||TM.st==='done';
+  el.innerHTML='<div class="sec-t"><span>⏱ 타이머</span><span class="note">알람이 울리려면 앱을 화면에 켜 두세요</span></div>'+
+    '<div class="tm-mode"><button data-a="tmmode" data-v="study" class="'+(m==='study'?'on':'')+'"'+(lock?' disabled':'')+'>📖 공부 시간</button><button data-a="tmmode" data-v="break" class="'+(m==='break'?'on':'')+'"'+(lock?' disabled':'')+'>☕ 쉬는 시간</button></div>'+
+    '<div class="tm-main"><div class="tm-big'+(TM.st==='run'?' run':'')+'" id="tmBig">'+mmss(left)+'<small>'+esc(sub)+'</small></div><div class="tm-btns">'+btn+'</div></div>'+
+    '<div class="tm-bar"><i id="tmBar" style="width:'+pct+'%"></i></div>'+
+    (lock?'':'<div class="tm-pre">'+TM_PRE[m].map(x=>'<button data-a="tmpre" data-v="'+x+'" class="'+(TM.min[m]===x?'on':'')+'">'+x+'분</button>').join('')+
+      '<span class="note">직접</span><input type="number" min="1" max="240" inputmode="numeric" data-a="tmmin" value="'+TM.min[m]+'"><span class="note">분</span></div>'+
+      '<div class="tm-snd">알람 소리 <select data-a="tmsnd">'+Object.keys(TM_SND).map(k=>'<option value="'+k+'"'+(TM.snd[m]===k?' selected':'')+'>'+TM_SND[k]+'</option>').join('')+'</select><button class="btn sm ghost" data-a="tmtest">🔊 미리 듣기</button></div>');
+  tmPill();
+}
+function tmPill(){ const p=$('#tmPill'); if(!p) return; const show=(TM.st==='run'||TM.st==='pause'||TM.st==='done')&&tab!=='day';
+  p.style.display=show?'flex':'none'; if(show) p.textContent=(TM.st==='done'?'⏰ 끝! ':TM.mode==='study'?'📖 ':'☕ ')+(TM.st==='done'?'':mmss(tmLeft()))+(TM.st==='pause'?' ⏸':''); }
+function tmUpdate(){
+  if(TM.st==='run'&&Date.now()>=TM.endAt){ tmFinish(Date.now()-TM.endAt<5*60000); return; }
+  const b=$('#tmBig'); if(b&&b.firstChild) b.firstChild.nodeValue=mmss(tmLeft());
+  const bar=$('#tmBar'); if(bar&&TM.total) bar.style.width=Math.max(0,Math.min(100,100-tmLeft()/TM.total*100))+'%';
+  tmPill();
+}
+function tmLoop(on){ clearInterval(tmTick); tmTick=null; if(on) tmTick=setInterval(tmUpdate,250); }
+function tmStart(ms){ tmUnlock(); TM.total=ms; TM.endAt=Date.now()+ms; TM.st='run'; tmSave(); tmLoop(true); tmWakeOn(); renderTimer(); }
+function tmFinish(ring){
+  TM.st='done'; TM.left=0; tmSave(); tmLoop(false); renderTimer();
+  const mins=Math.round(TM.total/60000);
+  modal('<div class="tm-ring"><div class="ico">⏰</div><h3>'+(TM.mode==='study'?'공부 시간':'쉬는 시간')+' '+mins+'분 끝!</h3><p>'+(TM.mode==='study'?'수고했어요. 잠깐 쉬어 가요.':'다시 공부할 시간이에요.')+'</p><button class="btn pri" data-a="tmstop" style="min-width:160px">알람 끄기</button></div>');
+  clearInterval(tmRingT); tmRingT=null;
+  if(ring){ let n=0; playSnd(TM.snd[TM.mode]); tmRingT=setInterval(()=>{ if(++n>=24||TM.st!=='done'){ clearInterval(tmRingT); tmRingT=null; tmWakeOff(); return; } playSnd(TM.snd[TM.mode]); },2600); }
+  else tmWakeOff();
+}
+function tmStop(){ clearInterval(tmRingT); tmRingT=null; TM.st='idle'; TM.left=0; TM.endAt=0; tmSave(); tmLoop(false); tmWakeOff(); if($('#mbox .tm-ring')) closeModal(); renderTimer(); }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ if(TM.st==='run'){ tmWakeOn(); tmUpdate(); } } });
+window.addEventListener('storage',e=>{ if(e.key===TMK){ try{ TM=JSON.parse(e.newValue)||TM; }catch(x){} tmLoop(TM.st==='run'); renderTimer(); } });
+
 /* ---------- 토스트 ---------- */
 let tt=null;
 function toast(msg,undo){
@@ -1197,7 +1289,7 @@ let tab='day';
 function renderAll(){ if(tab==='day'){ renderDay(); renderPreview(); } else if(tab==='week') renderWeek(); else if(tab==='month') renderMonth(); else renderSet(); }
 function setTab(v){
   tab=v; document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
-  ['day','week','month','set'].forEach(x=>$('#v-'+x).hidden=x!==v); document.body.classList.toggle('wk-wide',v==='week'); renderAll();
+  ['day','week','month','set'].forEach(x=>$('#v-'+x).hidden=x!==v); document.body.classList.toggle('wk-wide',v==='week'); renderAll(); tmPill();
 }
 
 /* ---------- 이벤트 ---------- */
@@ -1217,6 +1309,14 @@ document.addEventListener('click',e=>{
   const a=b.dataset.a, v=b.dataset.v;
   switch(a){
     case 'tab': setTab(v); break;
+    case 'tmmode': TM.mode=v; tmSave(); renderTimer(); break;
+    case 'tmpre': TM.min[TM.mode]=+v; tmSave(); renderTimer(); break;
+    case 'tmstart': { const inp=document.querySelector('[data-a=tmmin]'); if(inp){ const n=Math.round(+inp.value); if(n>=1&&n<=240) TM.min[TM.mode]=n; } tmStart(TM.min[TM.mode]*60000); break; }
+    case 'tmpause': TM.left=Math.max(0,TM.endAt-Date.now()); TM.st='pause'; tmSave(); tmLoop(false); tmWakeOff(); renderTimer(); break;
+    case 'tmresume': tmUnlock(); TM.endAt=Date.now()+TM.left; TM.st='run'; tmSave(); tmLoop(true); tmWakeOn(); renderTimer(); break;
+    case 'tmreset': case 'tmstop': tmStop(); break;
+    case 'tmtest': tmUnlock(); playSnd(TM.snd[TM.mode]); break;
+    case 'tmgo': setTab('day'); setTimeout(()=>{ const t=$('#timer'); if(t) t.scrollIntoView({block:'center',behavior:'smooth'}); },60); break;
     case 'wprev': case 'wnext': wkMon=addDays(wkMon,a==='wprev'?-7:7); renderWeek(); break;
     case 'wthis': wkMon=mondayOf(todayKey()); renderWeek(); break;
     case 'wearly': lsSet('wk-early',lsGet('wk-early')==='1'?'0':'1'); $('#wkScroll').dataset.mon=''; renderWeekGrid(); break;
@@ -1287,6 +1387,8 @@ document.addEventListener('change',e=>{
   const el=e.target;
   const tp=el.closest('.tp'); if(tp){ onPick(tp.dataset.tp,tpRead(tp)); return; }
   const a=el.dataset.a, v=el.dataset.v; if(!a) return;
+  if(a==='tmmin'){ const n=Math.round(+el.value); if(n>=1&&n<=240){ TM.min[TM.mode]=n; tmSave(); document.querySelectorAll('[data-a=tmpre]').forEach(x=>x.classList.toggle('on',+x.dataset.v===n)); const bg=$('#tmBig'); if(bg&&TM.st==='idle') bg.firstChild.nodeValue=mmss(n*60000); } else { el.value=TM.min[TM.mode]; toast('1~240분 사이로 적어 주세요'); } return; }
+  if(a==='tmsnd'){ TM.snd[TM.mode]=el.value; tmSave(); tmUnlock(); playSnd(el.value); return; }
   const c=v&&catById(v);
   switch(a){
     case 'wbcat': readBlockModal(); renderBlockModal(); break;
@@ -1327,6 +1429,7 @@ function onPick(key,val){
 setInterval(()=>{ if(tab==='day'&&cur===todayKey()) renderSummary(); },20000);
 setInterval(()=>{ if(tab==='week'&&!wkDrag&&$('#modal').style.display!=='flex') renderWeekGrid(); },60000);
 setupWeekGrid();
+renderTimer(); if(TM.st==='run'){ if(Date.now()>=TM.endAt) tmFinish(Date.now()-TM.endAt<5*60000); else { tmLoop(true); tmWakeOn(); } }
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&tab==='day') renderSummary(); });
 renderDay();
 window.SG={attachSync,detachSync,resetLocal,setStatus,setAccount:a=>{account=a; if(tab==='set') renderSet();}};
