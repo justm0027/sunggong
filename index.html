@@ -957,6 +957,7 @@ function renderSet(){
   if(hid.length) h+='<div class="sec-t" style="margin-top:14px">삭제한 활동<span class="note">지난 기록에만 남아 있어요</span></div>'+hid.map(c=>'<div class="hidcat"><span class="dot" style="background:'+c.color+'"></span><span class="n">'+esc(c.name)+'</span><button class="btn sm" data-a="cshow" data-v="'+c.id+'">다시 버튼으로</button></div>').join('');
   h+='</div>';
   h+='<div class="card"><div class="sec-t">입력 설정</div><label class="sw"><input type="checkbox" data-a="round10"'+(state.settings.round10?' checked':'')+'> "지금" 시각을 10분 단위로 맞추기 (예: 13:07 → 13:10)</label>'+
+    '<label class="sw" style="margin-top:6px"><input type="checkbox" data-a="showtimer"'+(state.settings.showTimer?' checked':'')+'> 하루 기록 화면에 ⏱ 타이머 보이기</label>'+
     '<p class="note">끄면 실제 분까지 기록하고, 시간 선택 칸은 언제나 10분 단위(±10)로 고칠 수 있어요.</p></div>';
   h+='<div class="card"><div class="sec-t">계정·동기화</div>'+(account?'<p class="note">'+esc(account.email)+' 로 로그인됨 — 폰·아이패드·맥에서 같은 계정으로 로그인하면 기록이 함께 보여요.</p><button class="btn sm" data-a="logout">로그아웃</button>':'<p class="note">동기화 설정 전이라 이 기기에만 저장돼요.</p>')+'</div>';
   h+='<div class="card"><div class="sec-t">백업</div><p class="note">기록은 자동 저장·동기화돼요. 이전 기록표(Claude)의 ‘백업 내용 복사’를 아래에 붙여넣으면 그대로 옮겨져요. 혹시 몰라 가끔 백업을 복사해 메모장에 붙여 두세요.</p>'+
@@ -1247,7 +1248,7 @@ const tmName=m=>m==='study'?'공부':'쉬는';
 async function tmWakeOn(){ try{ if('wakeLock' in navigator&&!tmWake&&document.visibilityState==='visible'){ tmWake=await navigator.wakeLock.request('screen'); tmWake.addEventListener('release',()=>{ tmWake=null; }); } }catch(e){ tmWake=null; } }
 function tmWakeOff(){ try{ if(tmWake) tmWake.release(); }catch(e){} tmWake=null; }
 function renderTimer(){
-  const el=$('#timer'); if(!el) return; const m=TM.mode, busy=TM.st==='run'||TM.st==='pause', left=tmLeft();
+  const el=$('#timer'); if(!el) return; el.hidden=!state.settings.showTimer&&TM.st==='idle'; if(el.hidden){ tmPill(); return; } const m=TM.mode, busy=TM.st==='run'||TM.st==='pause', left=tmLeft();
   const tot=busy?TM.total:TM.min[m]*60000, pct=busy?Math.max(0,Math.min(100,100-left/tot*100)):0;
   const sub=TM.st==='run'?(tmName(m)+' 시간 · '+fmt(new Date(TM.endAt).getHours()*60+new Date(TM.endAt).getMinutes())+'에 알람'):TM.st==='pause'?'일시정지됨':TM.st==='done'?'끝났어요':(tmName(m)+' 시간 타이머');
   let btn='';
@@ -1431,6 +1432,7 @@ document.addEventListener('change',e=>{
     case 'cstudy': if(c){ c.study=el.checked; commit(['meta']); } break;
     case 'calias': if(c){ c.alias=el.value.split(/[,，]/).map(s=>s.trim()).filter(Boolean); commit(['meta']); } break;
     case 'round10': state.settings.round10=el.checked; commit(['meta']); break;
+    case 'showtimer': state.settings.showTimer=el.checked; commit(['meta']); renderTimer(); toast(el.checked?'하루 기록에 타이머를 보이게 했어요':'타이머를 숨겼어요'); break;
     case 'dupdate': { const p=$('#dupprev'); if(p) p.innerHTML=itemsSummary(state.days[el.value]||[]); break; }
   }
 });
