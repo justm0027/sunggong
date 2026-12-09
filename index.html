@@ -528,7 +528,7 @@ function attachSync(adapter){
   unsub=adapter.onSnapshot(applySnap,e=>{ clearTimeout(dbTimer); setStatus('','동기화 오류 — 이 기기에 저장 중'); });
 }
 function detachSync(){ if(unsub){ try{unsub();}catch(e){} unsub=null; } col=null; remoteReady=false; clearTimeout(dbTimer); }
-function resetLocal(){ state=defaultState(); undos.length=0; saveLocal(); renderAll(); }
+function resetLocal(){ state=defaultState(); undos.length=0; redos.length=0; saveHist(); saveLocal(); renderAll(); }
 
 /* ---------- 문장 해석 ---------- */
 const HW={'열두':12,'열한':11,'열':10,'아홉':9,'여덟':8,'일곱':7,'여섯':6,'다섯':5,'네':4,'세':3,'두':2,'한':1};
@@ -709,8 +709,12 @@ function linkEnd(r,oldE){
   items().forEach(o=>{ if(o===r||o.s!==oldE||o.s<=r.s) return;
     if(o.e==null||r.e<o.e) o.s=r.e; });
 }
-const undos=[];
-function snapshotDay(){ undos.push({k:cur,items:JSON.parse(JSON.stringify(items())),cats:JSON.parse(JSON.stringify(state.cats))}); if(undos.length>30) undos.shift(); }
+const undos=[], redos=[], HISTK='sg-undo';
+(()=>{ try{ const h=JSON.parse(localStorage.getItem(HISTK)||'null'), lim=Date.now()-6*3600000; if(h){ undos.push(...(h.u||[]).filter(x=>x.t>lim)); redos.push(...(h.r||[]).filter(x=>x.t>lim)); } }catch(e){} })();
+function saveHist(){ try{ localStorage.setItem(HISTK,JSON.stringify({u:undos.slice(-30),r:redos.slice(-30)})); }catch(e){} }
+const snapOf=k=>({k,t:Date.now(),items:JSON.parse(JSON.stringify(state.days[k]||[])),cats:JSON.parse(JSON.stringify(state.cats))});
+function applySnapHist(u){ state.days[u.k]=u.items; state.cats=u.cats; commit([dayDoc(u.k),'meta']); if(u.k!==cur){ cur=u.k; } openRow=null; renderAll(); }
+function snapshotDay(){ undos.push(snapOf(cur)); if(undos.length>30) undos.shift(); redos.length=0; saveHist(); }
 function savePreview(){
   if(!P||P.kind==='none') return;
   const its=items(); const find=id=>its.find(i=>i.id===id);
@@ -758,7 +762,7 @@ function renderChips(){
   let h=state.cats.filter(c=>!c.hidden).map(c=>'<button class="chip" data-a="qs" data-v="'+c.id+'"><span class="dot" style="background:'+c.color+'"></span>'+esc(c.name)+(c.study?' <span class="st">★</span>':'')+'</button>').join('');
   if(running.length) h+='<button class="chip end" data-a="qe" data-v="'+running.sort((a,b)=>b.s-a.s)[0].id+'">■ 지금 끝내기</button>';
   $('#chips').innerHTML=h;
-  $('#fix').innerHTML='<button class="btn sm" data-a="undo"'+(undos.length?'':' disabled')+'>↶ 되돌리기</button><button class="btn sm danger" data-a="dellast"'+(items().length?'':' disabled')+'>✕ 마지막 기록 삭제</button>';
+  $('#fix').innerHTML='<button class="btn sm" data-a="undo"'+(undos.length?'':' disabled')+'>↶ 되돌리기</button><button class="btn sm" data-a="redo"'+(redos.length?'':' disabled')+'>↷ 다시 실행</button><button class="btn sm danger" data-a="dellast"'+(items().length?'':' disabled')+'>✕ 마지막 기록 삭제</button>';
 }
 /* ---------- 오늘의 목표 3가지 ---------- */
 function getGoals(k){
@@ -1370,7 +1374,8 @@ document.addEventListener('click',e=>{
     case 'rtdel': state.routines=state.routines.filter(x=>x.id!==v); commit(['meta']); openRoutine(); break;
     case 'mclose': closeModal(); break;
     case 'logout': if(account&&account.logout) account.logout(); break;
-    case 'undo': { const u=undos.pop(); if(u){ state.days[u.k]=u.items; state.cats=u.cats; commit([dayDoc(u.k),'meta']); if(u.k!==cur){ cur=u.k; } openRow=null; renderAll(); toast('되돌렸어요'+(undos.length?' (더 되돌리기 가능 '+undos.length+'번)':'')); } break; }
+    case 'undo': { const u=undos.pop(); if(u){ redos.push(snapOf(u.k)); saveHist(); applySnapHist(u); toast('되돌렸어요'+(undos.length?' (더 되돌리기 가능 '+undos.length+'번)':'')); $('#toast').insertAdjacentHTML('beforeend','<button data-a="redo">다시 실행</button>'); } break; }
+    case 'redo': { const r=redos.pop(); if(r){ undos.push(snapOf(r.k)); saveHist(); applySnapHist(r); toast('다시 실행했어요'+(redos.length?' (더 다시 실행 가능 '+redos.length+'번)':''),true); } break; }
     case 'mprev': case 'mnext': { const [y,m]=curMonth.split('-').map(Number); const d=new Date(y,m-1+(a==='mprev'?-1:1),1); curMonth=d.getFullYear()+'-'+pad(d.getMonth()+1); renderMonth(); break; }
     case 'mcopy': copyText(monthText(),'월간 통계 복사'); break;
     case 'goday': cur=v; setTab('day'); break;
