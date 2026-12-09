@@ -280,6 +280,12 @@ body.wk-wide .wrap{max-width:1180px}
 @keyframes tmshake{from{transform:rotate(-12deg)}to{transform:rotate(12deg)}}
 .tm-ring h3{margin:8px 0 4px;font-size:20px}
 .tm-ring p{margin:0 0 14px;color:#6f6480;font-size:14px}
+.hrow{border:1.5px solid var(--line);border-radius:12px;padding:9px 11px;margin-top:8px;background:#fff}
+.hrow .ht{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hrow .ht b{font-size:15px}
+.hrow .hl{font-family:var(--mono);font-size:12.5px;line-height:1.55;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}
+.hrow .hl .gone{color:#b0413e;text-decoration:line-through}
+.hrow .hl .add{color:#2e7d4f}
 </style>
 </head>
 <body>
@@ -324,6 +330,7 @@ body.wk-wide .wrap{max-width:1180px}
         <button class="btn pri" data-a="copyday">📋 하루 기록 복사</button>
         <button class="btn" data-a="dup">📅 다른 날 기록 가져오기</button>
         <button class="btn" data-a="routine">🔁 루틴 저장·불러오기</button>
+        <button class="btn" data-a="hist">🕘 기록 복구</button>
       </div>
     </div>
   </section>
@@ -464,6 +471,16 @@ function mergeDay(ra,rd,la,ld){ // 원격 먼저: 시각이 같으면 원격 유
   const m=new Map(); [...(ra||[]),...(la||[])].forEach(i=>{ if(!i||!i.id) return; const o=m.get(i.id); if(!o||(+i.u||0)>(+o.u||0)) m.set(i.id,i); });
   const items=[...m.values()].filter(i=>!(del[i.id]>=(+i.u||0))).sort((a,b)=>a.s-b.s||String(a.id).localeCompare(String(b.id))).map(i=>JSON.parse(JSON.stringify(i)));
   return {items,del}; }
+const HL={};
+const devName=()=>{ const u=navigator.userAgent||''; return /iPad/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)?'아이패드':/iPhone/.test(u)?'아이폰':/Mac/.test(u)?'맥':/Android/.test(u)?'안드로이드':'다른 기기'; };
+function histMaybe(k,before,after,why){
+  if(!col||!col.hist||!Array.isArray(before)||!before.length) return;
+  const sb=before.map(sigOf), sa=new Map((after||[]).map(i=>[i.id,sigOf(i)]));
+  if(sb.length===(after||[]).length&&before.every(i=>sa.get(i.id)===sigOf(i))) return;
+  const lost=before.some(i=>sa.get(i.id)!==sigOf(i)), now=Date.now();
+  if(!lost&&HL[k]&&now-HL[k]<5*60000) return;
+  HL[k]=now; try{ col.hist.add({k,t:now,items:JSON.parse(JSON.stringify(before)),dev:why||devName()}).catch(()=>{}); }catch(e){}
+}
 function commit(keys){
   (keys||[]).forEach(k=>{ if(typeof k==='string'&&k.startsWith('d-')) stampDay(k.slice(2)); });
   saveLocal();
@@ -486,7 +503,9 @@ async function flush(key){
   try{
     if(key.startsWith('d-')&&col.tx){
       const k=key.slice(2);
-      const out=await col.tx(key,r=>{ r=r||{}; const mg=mergeDay(r.items,r.del,state.days[k],state.dels[k]); return {items:mg.items,del:mg.del,goals:state.goals[k]||[],v:2}; });
+      let prev=null;
+      const out=await col.tx(key,r=>{ prev=r; r=r||{}; const mg=mergeDay(r.items,r.del,state.days[k],state.dels[k]); return {items:mg.items,del:mg.del,goals:state.goals[k]||[],v:2}; });
+      if(prev&&Array.isArray(prev.items)) histMaybe(k,prev.items,out.items);
       const mg=mergeDay(out.items,out.del,state.days[k],state.dels[k]);
       const ch=JSON.stringify(mg.items)!==JSON.stringify(state.days[k]||[]);
       state.days[k]=mg.items; state.dels[k]=mg.del; rebase(k); saveLocal();
@@ -525,6 +544,7 @@ function applySnap(snap){
     if(id.startsWith('d-')){
       const k=id.slice(2), its=Array.isArray(d.items)?d.items:[], rd=d.del&&typeof d.del==='object'?d.del:{};
       const mg=mergeDay(its,rd,state.days[k],state.dels[k]);
+      if(real&&d.v!==2){ const ids=new Set(mg.items.map(i=>i.id)); if((state.days[k]||[]).some(i=>!ids.has(i.id))) histMaybe(k,state.days[k],mg.items,'다른 기기'); }
       if(JSON.stringify(mg.items)!==JSON.stringify(state.days[k]||[])){ state.days[k]=mg.items; changed=true; }
       state.dels[k]=mg.del; rebase(k);
       if(real&&(JSON.stringify(mg.items)!==JSON.stringify(its)||Object.keys(mg.del).some(x=>!(rd[x]>=mg.del[x])))) queueWrite(id);
@@ -564,6 +584,7 @@ let unsub=null, account=null;
 function attachSync(adapter){
   detachSync(); col=adapter; remoteReady=false;
   setStatus('','연결 중…');
+  if(adapter.hist&&adapter.hist.prune){ setTimeout(()=>{ adapter.hist.prune(Date.now()-7*864e5).catch(()=>{}); },8000); }
   dbTimer=setTimeout(()=>setStatus('','오프라인 — 연결되면 자동 동기화'),10000);
   unsub=adapter.onSnapshot(applySnap,e=>{ clearTimeout(dbTimer); setStatus('','동기화 오류 — 이 기기에 저장 중'); });
 }
@@ -797,6 +818,46 @@ function quickEnd(id){
 
 /* ---------- 하루 화면 ---------- */
 let openRow=null;
+let HISTV=null, HOPEN=-1, HARM=-1;
+async function openHist(){
+  HOPEN=-1; HARM=-1; HISTV=null;
+  const head='<div class="sec-t"><span>🕘 기록 복구 · '+esc((+cur.slice(5,7))+'월 '+(+cur.slice(8))+'일')+'</span><button class="btn sm" data-a="mclose">닫기</button></div>';
+  if(!col||!col.hist){ modal(head+'<p class="note">로그인하고 인터넷에 연결돼 있어야 볼 수 있어요.</p>'); return; }
+  modal(head+'<p class="note">불러오는 중…</p>');
+  try{ HISTV=(await col.hist.list(cur)).filter(h=>h&&Array.isArray(h.items)).sort((a,b)=>b.t-a.t).slice(0,80); renderHist(); }
+  catch(e){ modal(head+'<p class="note">불러오지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.</p>'); }
+}
+function renderHist(){
+  if(!HISTV) return; const nowIts=items(), nowIds=new Set(nowIts.map(i=>i.id+'|'+sigOf(i)));
+  const line=i=>fmt(i.s)+'~'+(i.e==null?'진행 중':fmt(i.e))+' '+esc(catName(i.cat));
+  const study=its=>dayStats(its).study;
+  let h='<div class="sec-t"><span>🕘 기록 복구 · '+esc((+cur.slice(5,7))+'월 '+(+cur.slice(8))+'일')+'</span><button class="btn sm" data-a="mclose">닫기</button></div>'+
+    '<p class="note" style="margin:-4px 0 4px">기록이 바뀔 때마다 바뀌기 직전 상태를 7일 동안 보관해요. 되살린 뒤에도 마음에 안 들면 ↶ 되돌리기로 원래대로 돌아와요.</p>'+
+    '<p class="note">지금: 기록 '+nowIts.length+'개 · 순공 '+dur(study(nowIts))+'</p>';
+  if(!HISTV.length) h+='<p class="empty">이 날짜에 보관된 상태가 아직 없어요. 기록 복구 기능을 넣은 뒤부터 보관돼요.</p>';
+  HISTV.forEach((v,ix)=>{
+    const d=new Date(v.t), tl=(keyOf(d)===cur?'':(d.getMonth()+1)+'/'+d.getDate()+' ')+pad(d.getHours())+':'+pad(d.getMinutes());
+    const vIds=new Set(v.items.map(i=>i.id+'|'+sigOf(i)));
+    const gone=nowIts.filter(i=>!vIds.has(i.id+'|'+sigOf(i))).length, back=v.items.filter(i=>!nowIds.has(i.id+'|'+sigOf(i))).length;
+    h+='<div class="hrow"><div class="ht"><b>'+tl+' 직전</b><span style="flex:1"></span>'+
+      '<button class="btn sm" data-a="hview" data-v="'+ix+'">'+(HOPEN===ix?'접기':'보기')+'</button>'+
+      '<button class="btn sm pri" data-a="hrestore" data-v="'+ix+'">'+(HARM===ix?'정말 되살리기':'되살리기')+'</button></div>'+
+      '<div class="note" style="margin-top:3px">'+esc(v.dev||'')+'에서 바꾸기 직전 · 기록 '+v.items.length+'개 · 순공 '+dur(study(v.items))+(back||gone?' · 지금과 다른 기록 '+(back?'+'+back:'')+(back&&gone?' / ':'')+(gone?'−'+gone:''):' · 지금과 같음')+'</div>';
+    if(HOPEN===ix){
+      const all=[...v.items.map(i=>({i,k:nowIds.has(i.id+'|'+sigOf(i))?'':'add'})),...nowIts.filter(i=>!vIds.has(i.id+'|'+sigOf(i))&&!v.items.some(x=>x.id===i.id)).map(i=>({i,k:'gone'}))].sort((a,b)=>a.i.s-b.i.s);
+      h+='<div class="hl">'+(all.length?all.map(x=>'<div class="'+x.k+'">'+(x.k==='add'?'＋ ':x.k==='gone'?'− ':'  ')+line(x.i)+'</div>').join(''):'(기록 없음)')+
+        '<div class="note" style="margin-top:4px">＋ 되살리면 생기는 기록 · − 되살리면 빠지는 기록</div></div>';
+    }
+    h+='</div>';
+  });
+  modal(h);
+}
+function restoreHist(ix){
+  const v=HISTV&&HISTV[ix]; if(!v) return;
+  snapshotDay(); state.days[cur]=JSON.parse(JSON.stringify(v.items)).map(i=>{ delete i.u; return i; });
+  openRow=null; commit([dayDoc(cur)]); closeModal(); renderAll();
+  const d=new Date(v.t); toast(pad(d.getHours())+':'+pad(d.getMinutes())+' 직전 상태로 되살렸어요',true);
+}
 function renderChips(){
   const running=items().filter(i=>i.e==null);
   let h=state.cats.filter(c=>!c.hidden).map(c=>'<button class="chip" data-a="qs" data-v="'+c.id+'"><span class="dot" style="background:'+c.color+'"></span>'+esc(c.name)+(c.study?' <span class="st">★</span>':'')+'</button>').join('');
@@ -1405,6 +1466,9 @@ document.addEventListener('click',e=>{
     case 'ropen': { const r=items().find(i=>i.id===v); if(r){ snapshotDay(); r.e=null; commit([dayDoc(cur)]); renderDay(); } break; }
     case 'addblank': { const n=nowMin(); P={raw:'',kind:'range',cat:null,newName:'',warn:[],s:Math.max(0,Math.floor(n/10)*10-60),e:Math.floor(n/10)*10}; renderPreview(); $('#preview').scrollIntoView({block:'nearest',behavior:'smooth'}); break; }
     case 'copyday': copyText(dayText(cur),'하루 기록 복사'); break;
+    case 'hist': openHist(); break;
+    case 'hview': HOPEN=HOPEN===+v?-1:+v; HARM=-1; renderHist(); break;
+    case 'hrestore': if(HARM!==+v){ HARM=+v; renderHist(); break; } HARM=-1; restoreHist(+v); break;
     case 'dup': openDup(); break;
     case 'dupgo': { const k=$('#dupdate').value; const src=state.days[k]||[]; if(!src.length){ toast('그날은 기록이 없어요'); break; } if(k===cur&&!$('#dupover').checked){ toast('같은 날짜예요'); break; } addItemsTo(JSON.parse(JSON.stringify(src)),$('#dupover').checked); break; }
     case 'routine': openRoutine(); break;
@@ -1560,6 +1624,11 @@ if (!FIREBASE_CONFIG) {
         const col = F.collection(fs, 'users', user.uid, 'docs');
         SG.attachSync({
           doc: k => ({ set: b => F.setDoc(F.doc(fs, 'users', user.uid, 'docs', k), b) }),
+          hist: {
+            add: b => F.addDoc(F.collection(fs, 'users', user.uid, 'hist'), b),
+            list: async k => (await F.getDocs(F.query(F.collection(fs, 'users', user.uid, 'hist'), F.where('k', '==', k)))).docs.map(d => d.data()),
+            prune: async before => { const sn = await F.getDocs(F.query(F.collection(fs, 'users', user.uid, 'hist'), F.where('t', '<', before))); await Promise.all(sn.docs.map(d => F.deleteDoc(d.ref))); }
+          },
           tx: (k, fn) => F.runTransaction(fs, async t => { const ref = F.doc(fs, 'users', user.uid, 'docs', k); const sn = await t.get(ref); const out = JSON.parse(JSON.stringify(fn(sn.exists() ? sn.data() : null))); t.set(ref, out); return out; }),
           onSnapshot: (next, err) => F.onSnapshot(col, { includeMetadataChanges: true }, next, err)
         });
