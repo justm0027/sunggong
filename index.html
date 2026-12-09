@@ -388,7 +388,7 @@ function defaultState(){
 let state;
 try{ state=JSON.parse(localStorage.getItem(LS)||'null'); }catch(e){ state=null; }
 if(!state||!Array.isArray(state.cats)) state=defaultState();
-state.days=state.days||{}; state.goals=state.goals||{}; state.weeks=state.weeks||{}; state.routines=state.routines||[]; state.wroutines=Array.isArray(state.wroutines)?state.wroutines:[]; state.settings=state.settings||{round10:false};
+state.days=state.days||{}; state.dels=state.dels&&typeof state.dels==='object'?state.dels:{}; state.goals=state.goals||{}; state.weeks=state.weeks||{}; state.routines=state.routines||[]; state.wroutines=Array.isArray(state.wroutines)?state.wroutines:[]; state.settings=state.settings||{round10:false};
 
 
 /* 순공 = 토익만, '공부' 활동 제거 (1회 적용) */
@@ -450,10 +450,26 @@ function saveLocal(){ try{localStorage.setItem(LS,JSON.stringify(state));}catch(
 let col=null, remoteReady=false, dbTimer=null;
 const W={};
 function setStatus(kind,msg){ const s=$('#status'); s.className='status'+(kind==='cloud'?' cloud':''); s.textContent=msg; }
+/* 하루 기록은 기록 하나하나를 합쳐서 저장 (다른 기기의 예전 내용이 최신 기록을 덮어쓰지 않게) */
+const BASE={};
+const sigOf=i=>{ const o=Object.assign({},i); delete o.u; return JSON.stringify(o); };
+function rebase(k){ const m={}; (state.days[k]||[]).forEach(i=>{ m[i.id]=sigOf(i); }); BASE[k]=m; }
+function stampDay(k){ const b=BASE[k]||{}, now=Date.now(), seen=new Set();
+  (state.days[k]||[]).forEach(i=>{ seen.add(i.id); if(b[i.id]!==sigOf(i)) i.u=now; });
+  Object.keys(b).forEach(id=>{ if(!seen.has(id)){ (state.dels[k]||(state.dels[k]={}))[id]=now; } });
+  rebase(k); }
+function mergeDay(ra,rd,la,ld){ // 원격 먼저: 시각이 같으면 원격 유지
+  const del={}, lim=Date.now()-14*864e5;
+  [rd||{},ld||{}].forEach(d=>Object.keys(d).forEach(id=>{ const t=+d[id]||0; if(t>lim&&!(del[id]>=t)) del[id]=t; }));
+  const m=new Map(); [...(ra||[]),...(la||[])].forEach(i=>{ if(!i||!i.id) return; const o=m.get(i.id); if(!o||(+i.u||0)>(+o.u||0)) m.set(i.id,i); });
+  const items=[...m.values()].filter(i=>!(del[i.id]>=(+i.u||0))).sort((a,b)=>a.s-b.s||String(a.id).localeCompare(String(b.id))).map(i=>JSON.parse(JSON.stringify(i)));
+  return {items,del}; }
 function commit(keys){
+  (keys||[]).forEach(k=>{ if(typeof k==='string'&&k.startsWith('d-')) stampDay(k.slice(2)); });
   saveLocal();
   (keys||[]).forEach(queueWrite);
 }
+Object.keys(state.days).forEach(rebase);
 const dayDoc=k=>'d-'+k;
 function queueWrite(key){
   if(!col) return; const w=W[key]||(W[key]={}); w.pending=true; clearTimeout(w.t); w.t=setTimeout(()=>flush(key),400);
@@ -462,16 +478,26 @@ function bodyOf(key){
   if(key==='meta') return {cats:state.cats,routines:state.routines,settings:state.settings,v:1};
   if(key==='wroutines') return {list:state.wroutines||[],v:1};
   if(key.startsWith('w-')){ const w=state.weeks[key.slice(2)]||{}; return {blocks:w.blocks||[],goals:w.goals||[],review:w.review||'',mod:w.mod||0,v:1}; }
-  const dk=key.slice(2); return {items:state.days[dk]||[],goals:state.goals[dk]||[]};
+  const dk=key.slice(2); return {items:state.days[dk]||[],del:state.dels[dk]||{},goals:state.goals[dk]||[],v:2};
 }
 async function flush(key){
   const w=W[key]; w.t=null; if(w.busy){w.again=true;return;}
   w.busy=true;
-  try{ await col.doc(key).set(JSON.parse(JSON.stringify(bodyOf(key)))); setStatus('cloud','☁ 계정에 저장됨'); }
+  try{
+    if(key.startsWith('d-')&&col.tx){
+      const k=key.slice(2);
+      const out=await col.tx(key,r=>{ r=r||{}; const mg=mergeDay(r.items,r.del,state.days[k],state.dels[k]); return {items:mg.items,del:mg.del,goals:state.goals[k]||[],v:2}; });
+      const mg=mergeDay(out.items,out.del,state.days[k],state.dels[k]);
+      const ch=JSON.stringify(mg.items)!==JSON.stringify(state.days[k]||[]);
+      state.days[k]=mg.items; state.dels[k]=mg.del; rebase(k); saveLocal();
+      if(ch) renderAll();
+      if(JSON.stringify(mg.items)!==JSON.stringify(out.items)) w.again=true;
+    } else await col.doc(key).set(JSON.parse(JSON.stringify(bodyOf(key))));
+    w.fails=0; setStatus('cloud','☁ 계정에 저장됨');
+  }
   catch(e){
-    if(e&&e.code==='unavailable'){ setTimeout(()=>queueWrite(key),1500+Math.random()*1000); }
-    else if(e&&e.code==='quota_exceeded'){ setStatus('', '저장 공간 가득 참 — 이 기기에만 저장'); }
-    else { setStatus('', '이 기기에만 저장 중'); }
+    if(e&&e.code==='quota_exceeded'){ setStatus('', '저장 공간 가득 참 — 이 기기에만 저장'); }
+    else { w.fails=(w.fails||0)+1; setStatus('', '오프라인 — 연결되면 자동 동기화'); const d=Math.min(30000,1500*Math.pow(2,Math.min(5,w.fails-1)))+Math.random()*1000; setTimeout(()=>queueWrite(key),d); }
   }
   w.busy=false;
   if(w.again){w.again=false;flush(key);} else if(!w.t) w.pending=false;
@@ -495,7 +521,18 @@ function applySnap(snap){
   }
   let changed=false;
   snap.docs.forEach(doc=>{
-    const id=doc.id; if(isPending(id)) return; const d=doc.data()||{};
+    const id=doc.id; const d=doc.data()||{};
+    if(id.startsWith('d-')){
+      const k=id.slice(2), its=Array.isArray(d.items)?d.items:[], rd=d.del&&typeof d.del==='object'?d.del:{};
+      const mg=mergeDay(its,rd,state.days[k],state.dels[k]);
+      if(JSON.stringify(mg.items)!==JSON.stringify(state.days[k]||[])){ state.days[k]=mg.items; changed=true; }
+      state.dels[k]=mg.del; rebase(k);
+      if(real&&(JSON.stringify(mg.items)!==JSON.stringify(its)||Object.keys(mg.del).some(x=>!(rd[x]>=mg.del[x])))) queueWrite(id);
+      if(!isPending(id)){ const gl=Array.isArray(d.goals)?d.goals:[];
+        if(JSON.stringify(gl)!==JSON.stringify(state.goals[k]||[])){ if(gl.length) state.goals[k]=JSON.parse(JSON.stringify(gl)); else delete state.goals[k]; changed=true; } }
+      return;
+    }
+    if(isPending(id)) return;
     if(id==='meta'){
       if(Array.isArray(d.cats)&&d.cats.length){
         const nb={cats:d.cats,routines:d.routines||[],settings:d.settings||{round10:false}};
@@ -520,6 +557,9 @@ function applySnap(snap){
   if(migrate()){ changed=true; queueWrite('meta'); }
   if(changed){ saveLocal(); renderAll(); }
 }
+function flushAll(){ Object.keys(W).forEach(k=>{ const w=W[k]; if(w&&w.t){ clearTimeout(w.t); flush(k); } }); }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') flushAll(); else Object.keys(W).forEach(k=>{ if(W[k].pending&&!W[k].busy&&!W[k].t) queueWrite(k); }); });
+window.addEventListener('online',()=>Object.keys(W).forEach(k=>{ if(W[k].pending&&!W[k].busy) queueWrite(k); }));
 let unsub=null, account=null;
 function attachSync(adapter){
   detachSync(); col=adapter; remoteReady=false;
@@ -528,7 +568,7 @@ function attachSync(adapter){
   unsub=adapter.onSnapshot(applySnap,e=>{ clearTimeout(dbTimer); setStatus('','동기화 오류 — 이 기기에 저장 중'); });
 }
 function detachSync(){ if(unsub){ try{unsub();}catch(e){} unsub=null; } col=null; remoteReady=false; clearTimeout(dbTimer); }
-function resetLocal(){ state=defaultState(); undos.length=0; redos.length=0; saveHist(); saveLocal(); renderAll(); }
+function resetLocal(){ state=defaultState(); state.dels={}; Object.keys(BASE).forEach(k=>delete BASE[k]); undos.length=0; redos.length=0; saveHist(); saveLocal(); renderAll(); }
 
 /* ---------- 문장 해석 ---------- */
 const HW={'열두':12,'열한':11,'열':10,'아홉':9,'여덟':8,'일곱':7,'여섯':6,'다섯':5,'네':4,'세':3,'두':2,'한':1};
@@ -1401,7 +1441,7 @@ document.addEventListener('click',e=>{
       if(!confirmImport){ confirmImport=true; renderSet(); $('#bkin').value=txt; break; }
       confirmImport=false; const old=[...Object.keys(state.days),...Object.keys(state.goals)];
       const oldW=Object.keys(state.weeks||{});
-      state={cats:d.cats,routines:d.routines||[],wroutines:Array.isArray(d.wroutines)?d.wroutines:[],settings:d.settings||{round10:false},days:d.days,goals:d.goals||{},weeks:d.weeks||{}};
+      state={cats:d.cats,routines:d.routines||[],wroutines:Array.isArray(d.wroutines)?d.wroutines:[],settings:d.settings||{round10:false},days:d.days,dels:{},goals:d.goals||{},weeks:d.weeks||{}}; Object.keys(BASE).forEach(k=>delete BASE[k]); Object.keys(state.days).forEach(k=>{ (state.days[k]||[]).forEach(i=>{ i.u=Date.now(); }); rebase(k); });
       queueWrite('wroutines');
       new Set([...oldW,...Object.keys(state.weeks)]).forEach(k=>queueWrite('w-'+k));
       commit(['meta',...new Set([...old,...Object.keys(state.days),...Object.keys(state.goals)])].map(k=>k==='meta'?k:dayDoc(k)));
@@ -1520,6 +1560,7 @@ if (!FIREBASE_CONFIG) {
         const col = F.collection(fs, 'users', user.uid, 'docs');
         SG.attachSync({
           doc: k => ({ set: b => F.setDoc(F.doc(fs, 'users', user.uid, 'docs', k), b) }),
+          tx: (k, fn) => F.runTransaction(fs, async t => { const ref = F.doc(fs, 'users', user.uid, 'docs', k); const sn = await t.get(ref); const out = JSON.parse(JSON.stringify(fn(sn.exists() ? sn.data() : null))); t.set(ref, out); return out; }),
           onSnapshot: (next, err) => F.onSnapshot(col, { includeMetadataChanges: true }, next, err)
         });
         SG.setAccount({ email: user.email, logout: async () => { await A.signOut(auth); } });
